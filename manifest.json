@@ -1,0 +1,12 @@
+{
+  "background_color": "#050815",
+  "dir": "ltr",
+  "display": "standalone",
+  "name": "Neon Pulse",
+  "orientation": "any",
+  "scope": "/",
+  "short_name": "NeonPulse",
+  "start_url": "/",
+  "theme_color": "#050815",
+  "description": "Neon pulse arsde game"
+}

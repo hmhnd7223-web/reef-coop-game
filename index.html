@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>النبضة النيونية - Neon Pulse</title>
+  <link rel="manifest" href="./manifest.json" />
+  <meta name="theme-color" content="#070712" />
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #070712;
+      font-family: system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif;
+      color: #fff;
+      touch-action: manipulation;
+    }
+    canvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+    }
+    .hud {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 5;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 16px 18px;
+      pointer-events: none;
+    }
+    .stats {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .pill {
+      background: rgba(15, 18, 38, 0.78);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      backdrop-filter: blur(8px);
+      border-radius: 999px;
+      padding: 8px 14px;
+      font-weight: 800;
+      font-size: 14px;
+    }
+    .pill span { color: #00f5ff; }
+    .icon-btn {
+      pointer-events: auto;
+      background: rgba(15, 18, 38, 0.85);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      color: #fff;
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      cursor: pointer;
+      display: grid;
+      place-items: center;
+      font-size: 18px;
+    }
+    .overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 10;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 24px;
+      background: radial-gradient(circle at center, rgba(14, 16, 36, 0.82), rgba(7, 7, 18, 0.96));
+      gap: 14px;
+    }
+    .overlay.hidden { display: none; }
+    .title {
+      font-size: clamp(32px, 8vw, 54px);
+      font-weight: 900;
+      margin: 0;
+      background: linear-gradient(90deg, #00f5ff, #ff2a85, #ffd000);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .subtitle {
+      margin: 0;
+      color: rgba(255, 255, 255, 0.8);
+      font-size: 15px;
+      max-width: 380px;
+      line-height: 1.6;
+    }
+    .btn {
+      border: none;
+      border-radius: 16px;
+      padding: 15px 30px;
+      font-size: 17px;
+      font-weight: 800;
+      cursor: pointer;
+      min-width: 220px;
+      transition: transform 0.12s ease;
+    }
+    .btn:active { transform: scale(0.96); }
+    .btn-primary {
+      background: linear-gradient(135deg, #00f5ff, #0077ff);
+      color: #050712;
+      box-shadow: 0 0 24px rgba(0, 245, 255, 0.35);
+    }
+    .btn-secondary {
+      background: rgba(255, 42, 133, 0.18);
+      color: #ff8bc0;
+      border: 1px solid rgba(255, 42, 133, 0.45);
+    }
+    .toast {
+      position: fixed;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 20;
+      background: rgba(15, 18, 38, 0.95);
+      border: 1px solid rgba(0, 245, 255, 0.45);
+      padding: 10px 18px;
+      border-radius: 999px;
+      font-size: 14px;
+      font-weight: 700;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.25s ease;
+    }
+    .toast.show { opacity: 1; }
+  </style>
+</head>
+<body>
+  <div class="hud">
+    <div class="stats">
+      <div class="pill">النقاط: <span id="scoreEl">0</span></div>
+      <div class="pill">الأعلى: <span id="bestEl">0</span></div>
+      <div class="pill">Combo: <span id="comboEl">x1</span></div>
+    </div>
+    <button class="icon-btn" id="soundBtn" aria-label="الصوت">🔊</button>
+  </div>
+
+  <canvas id="gameCanvas"></canvas>
+
+  <div class="overlay" id="startOverlay">
+    <h1 class="title">Neon Pulse</h1>
+    <p class="subtitle">اضغط في أي مكان للتبديل بين المسارين، وتجنّب العوائق الحمراء واجمع الجواهر الذهبية لمضاعفة الـ Combo.</p>
+    <button class="btn btn-primary" id="startBtn">ابدأ اللعب</button>
+  </div>
+
+  <div class="overlay hidden" id="gameOverOverlay">
+    <h1 class="title">انتهت الجولة!</h1>
+    <p class="subtitle" id="summaryEl">حققت 0 نقطة — أعلى رقم قياسي لك: 0</p>
+    <button class="btn btn-primary" id="retryBtn">إعادة المحاولة</button>
+    <button class="btn btn-secondary" id="shareBtn">مشاركة التحدي</button>
+  </div>
+
+  <div class="toast" id="toastEl">تم نسخ التحدي!</div>
+
+  <script>
+    const canvas = document.getElementById("gameCanvas");
+    const ctx = canvas.getContext("2d");
+
+    const scoreEl = document.getElementById("scoreEl");
+    const bestEl = document.getElementById("bestEl");
+    const comboEl = document.getElementById("comboEl");
+    const summaryEl = document.getElementById("summaryEl");
+    const startOverlay = document.getElementById("startOverlay");
+    const gameOverOverlay = document.getElementById("gameOverOverlay");
+    const soundBtn = document.getElementById("soundBtn");
+    const toastEl = document.getElementById("toastEl");
+
+    const BEST_KEY = "neon_pulse_best_v1";
+    let bestScore = Number(localStorage.getItem(BEST_KEY) || 0);
+    bestEl.textContent = bestScore;
+
+    let soundEnabled = true;
+    let audioCtx = null;
+
+    function playTone(freq, duration = 0.09, type = "sine", gainVal = 0.08) {
+      if (!soundEnabled) return;
+      try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = type;
+        osc.frequency.value = freq;
+        gain.gain.value = gainVal;
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+        osc.stop(audioCtx.currentTime + duration);
+      } catch (_) {}
+    }
+
+    function showToast(msg) {
+      toastEl.textContent = msg;
+      toastEl.classList.add("show");
+      setTimeout(() => toastEl.classList.remove("show"), 1800);
+    }
+
+    let dpr = 1;
+    let width = 0;
+    let height = 0;
+
+    function resize() {
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      width = window.innerWidth;
+      height = window.innerHeight;
+      canvas.width = Math.floor(width * dpr);
+      canvas.height = Math.floor(height * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    window.addEventListener("resize", resize);
+    resize();
+
+    const stars = Array.from({ length: 45 }, () => ({
+      x: Math.random(),
+      y: Math.random(),
+      r: 0.7 + Math.random() * 1.8,
+      speed: 0.04 + Math.random() * 0.12
+    }));
+
+    let state = "start"; // start | playing | gameover
+    let lane = 0; // 0 = left, 1 = right
+    let playerX = 0;
+    let score = 0;
+    let combo = 1;
+    let speed = 340;
+    let spawnTimer = 0;
+    let entities = [];
+    let particles = [];
+    let lastTime = 0;
+
+    function laneX(l) {
+      const center = width * 0.5;
+      const offset = Math.min(width * 0.21, 130);
+      return l === 0 ? center - offset : center + offset;
+    }
+
+    function resetGame() {
+      score = 0;
+      combo = 1;
+      speed = 340;
+      lane = 0;
+      playerX = laneX(0);
+      entities = [];
+      particles = [];
+      spawnTimer = 0.45;
+      scoreEl.textContent = 0;
+      comboEl.textContent = "x1";
+      state = "playing";
+      startOverlay.classList.add("hidden");
+      gameOverOverlay.classList.add("hidden");
+      playTone(520, 0.12, "triangle", 0.09);
+    }
+
+    function switchLane() {
+      if (state !== "playing") return;
+      lane = lane === 0 ? 1 : 0;
+      playTone(lane === 0 ? 440 : 580, 0.07, "sine", 0.07);
+    }
+
+    function spawnBurst(x, y, color, count = 12) {
+      for (let i = 0; i < count; i++) {
+        const angle = (Math.PI * 2 * i) / count + Math.random() * 0.4;
+        const spd = 70 + Math.random() * 190;
+        particles.push({
+          x, y,
+          vx: Math.cos(angle) * spd,
+          vy: Math.sin(angle) * spd,
+          life: 0.45 + Math.random() * 0.25,
+          maxLife: 0.7,
+          color
+        });
+      }
+    }
+
+    function endGame() {
+      state = "gameover";
+      playTone(170, 0.28, "sawtooth", 0.12);
+      spawnBurst(playerX, height * 0.78, "#ff2a85", 22);
+      if (score > bestScore) {
+        bestScore = score;
+        localStorage.setItem(BEST_KEY, String(bestScore));
+        bestEl.textContent = bestScore;
+      }
+      summaryEl.textContent = `حققت ${score} نقطة — أعلى رقم قياسي لك: ${bestScore}`;
+      gameOverOverlay.classList.remove("hidden");
+    }
+
+    function spawnEntity() {
+      const targetLane = Math.random() < 0.5 ? 0 : 1;
+      const isGem = Math.random() < 0.42;
+      entities.push({
+        lane: targetLane,
+        y: -40,
+        radius: isGem ? 15 : 22,
+        type: isGem ? "gem" : "hazard"
+      });
+    }
+
+    function update(dt) {
+      for (const s of stars) {
+        s.y += s.speed * dt * (state === "playing" ? 2.6 : 0.7);
+        if (s.y > 1) { s.y = 0; s.x = Math.random(); }
+      }
+
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.life -= dt;
+        if (p.life <= 0) particles.splice(i, 1);
+      }
+
+      if (state !== "playing") return;
+
+      speed = Math.min(780, speed + dt * 11);
+      const targetX = laneX(lane);
+      playerX += (targetX - playerX) * Math.min(1, dt * 18);
+
+      spawnTimer -= dt;
+      if (spawnTimer <= 0) {
+        spawnEntity();
+        spawnTimer = Math.max(0.32, 0.76 - (speed - 340) / 1100);
+      }
+
+      const playerY = height * 0.78;
+      const playerR = 20;
+
+      for (let i = entities.length - 1; i >= 0; i--) {
+        const e = entities[i];
+        e.y += speed * dt;
+        const ex = laneX(e.lane);
+
+        const dist = Math.hypot(ex - playerX, e.y - playerY);
+        if (dist < e.radius + playerR - 4) {
+          if (e.type === "gem") {
+            score += 10 * combo;
+            combo = Math.min(8, combo + 1);
+            scoreEl.textContent = score;
+            comboEl.textContent = `x${combo}`;
+            playTone(760 + combo * 60, 0.08, "triangle", 0.08);
+            spawnBurst(ex, e.y, "#ffd000", 10);
+            entities.splice(i, 1);
+            continue;
+          } else {
+            endGame();
+            return;
+          }
+        }
+
+        if (e.y > height + 60) {
+          if (e.type === "hazard") {
+            score += 2;
+            scoreEl.textContent = score;
+          }
+          entities.splice(i, 1);
+        }
+      }
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, width, height);
+
+      // Stars
+      for (const s of stars) {
+        ctx.fillStyle = "rgba(255,255,255,0.55)";
+        ctx.beginPath();
+        ctx.arc(s.x * width, s.y * height, s.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Lanes
+      const l0 = laneX(0);
+      const l1 = laneX(1);
+      ctx.strokeStyle = "rgba(0, 245, 255, 0.16)";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([12, 14]);
+      for (const lx of [l0, l1]) {
+        ctx.beginPath();
+        ctx.moveTo(lx, 0);
+        ctx.lineTo(lx, height);
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+
+      // Entities
+      for (const e of entities) {
+        const ex = laneX(e.lane);
+        if (e.type === "gem") {
+          ctx.fillStyle = "#ffd000";
+          ctx.shadowColor = "#ffd000";
+          ctx.shadowBlur = 16;
+          ctx.beginPath();
+          ctx.moveTo(ex, e.y - e.radius);
+          ctx.lineTo(ex + e.radius, e.y);
+          ctx.lineTo(ex, e.y + e.radius);
+          ctx.lineTo(ex - e.radius, e.y);
+          ctx.closePath();
+          ctx.fill();
+        } else {
+          ctx.fillStyle = "#ff2a85";
+          ctx.shadowColor = "#ff2a85";
+          ctx.shadowBlur = 18;
+          ctx.beginPath();
+          ctx.roundRect(ex - e.radius, e.y - e.radius, e.radius * 2, e.radius * 2, 8);
+          ctx.fill();
+        }
+        ctx.shadowBlur = 0;
+      }
+
+      // Player
+      const playerY = height * 0.78;
+      const drawX = state === "start" ? laneX(0) : playerX;
+      ctx.fillStyle = "#00f5ff";
+      ctx.shadowColor = "#00f5ff";
+      ctx.shadowBlur = 22;
+      ctx.beginPath();
+      ctx.arc(drawX, playerY, 20, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+
+      // Particles
+      for (const p of particles) {
+        ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    function loop(ts) {
+      if (!lastTime) lastTime = ts;
+      const dt = Math.min(0.05, (ts - lastTime) / 1000);
+      lastTime = ts;
+      update(dt);
+      draw();
+      requestAnimationFrame(loop);
+    }
+    requestAnimationFrame(loop);
+
+    canvas.addEventListener("pointerdown", switchLane);
+    window.addEventListener("keydown", (e) => {
+      if (e.code === "Space" || e.code === "ArrowLeft" || e.code === "ArrowRight") {
+        e.preventDefault();
+        switchLane();
+      }
+    });
+
+    soundBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      soundEnabled = !soundEnabled;
+      soundBtn.textContent = soundEnabled ? "🔊" : "🔇";
+    });
+
+    startBtn.addEventListener("click", resetGame);
+    retryBtn.addEventListener("click", resetGame);
+
+    shareBtn.addEventListener("click", async () => {
+      const text = `تحداني في Neon Pulse! حققت ${score} نقطة (الأعلى: ${bestScore})`;
+      if (navigator.share) {
+        try { await navigator.share({ title: "Neon Pulse", text }); return; } catch (_) {}
+      }
+      try {
+        await navigator.clipboard.writeText(text);
+        showToast("تم نسخ التحدي!");
+      } catch (_) {
+        showToast(text);
+      }
+    });
+
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("./sw.js").catch(() => {});
+      });
+    }
+  </script>
+</body>
+</html>
